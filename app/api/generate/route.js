@@ -4,7 +4,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+const geminiUrl = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 const usage = new Map();
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 8;
@@ -55,26 +56,39 @@ function parseSummary(text) {
   return summary;
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const fail = (message, status) => ({ error: NextResponse.json({ error: message }, { status }) });
+
 async function askGemini(apiKey, parts, { temperature = 0.55, maxOutputTokens = 5000 } = {}) {
+  const deadline = Date.now() + 55000;
+  let lastStatus = 0;
   try {
-    const response = await fetch(GEMINI_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens } }),
-      signal: AbortSignal.timeout(50000),
-    });
-    if (!response.ok) {
-      const status = response.status;
-      if (status === 429) return { error: NextResponse.json({ error: 'خدمة Gemini مشغولة الآن أو تجاوزت حدها. حاول لاحقًا.' }, { status: 429 }) };
-      if (status === 400 || status === 403) return { error: NextResponse.json({ error: 'تعذر استخدام مفتاح Gemini. تحقق من صلاحية GEMINI_API_KEY وإعدادات المشروع.' }, { status: 502 }) };
-      return { error: NextResponse.json({ error: 'لم تنجح خدمة Gemini في تنفيذ الطلب. حاول مرة أخرى لاحقًا.' }, { status: 502 }) };
+    for (const model of MODELS) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const remaining = deadline - Date.now();
+        if (remaining < 4000) return fail('استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.', 504);
+        const response = await fetch(geminiUrl(model), {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens } }),
+          signal: AbortSignal.timeout(remaining),
+        });
+        if (response.ok) {
+          const result = await response.json();
+          const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
+          if (!text) throw new Error('لم تصل نتيجة من Gemini.');
+          return { text };
+        }
+        lastStatus = response.status;
+        if (lastStatus === 429) return fail('خدمة Gemini مشغولة الآن أو تجاوزت حدها. حاول لاحقًا.', 429);
+        if (lastStatus === 400 || lastStatus === 403) return fail(`تعذر استخدام مفتاح Gemini (رمز ${lastStatus}). تحقق من صلاحية GEMINI_API_KEY وإعدادات المشروع.`, 502);
+        if (lastStatus >= 500 && attempt === 0) { await sleep(1200); continue; }
+        break;
+      }
     }
-    const result = await response.json();
-    const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
-    if (!text) throw new Error('لم تصل نتيجة من Gemini.');
-    return { text };
+    return fail(`لم تنجح خدمة Gemini في تنفيذ الطلب (رمز ${lastStatus}). حاول مرة أخرى لاحقًا.`, 502);
   } catch (error) {
-    if (error.name === 'TimeoutError' || error.name === 'AbortError') return { error: NextResponse.json({ error: 'استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.' }, { status: 504 }) };
-    return { error: NextResponse.json({ error: 'تعذر الاتصال بخدمة Gemini أو قراءة ردّها. حاول مرة أخرى لاحقًا.' }, { status: 502 }) };
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return fail('استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.', 504);
+    return fail('تعذر الاتصال بخدمة Gemini أو قراءة ردّها. حاول مرة أخرى لاحقًا.', 502);
   }
 }
 
