@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlarmClock, ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2,
-  ChevronLeft, ChevronRight, GraduationCap, Layers3, ListChecks,
+  ChevronLeft, ChevronRight, Copy, FileText, GraduationCap, ImagePlus, Layers3, ListChecks,
   LoaderCircle, Menu, Pause, Pencil, Play, Plus, RotateCcw, Sparkles, Timer,
   Trash2, Trophy, X, Zap,
 } from 'lucide-react';
@@ -11,6 +11,7 @@ import {
 const SECTIONS = [
   { id: 'home', label: 'الرئيسية', icon: BookOpen },
   { id: 'exams', label: 'الامتحانات', icon: GraduationCap },
+  { id: 'summary', label: 'تلخيص الدرس', icon: FileText },
   { id: 'cards', label: 'البطاقات التعليمية', icon: Layers3 },
   { id: 'tasks', label: 'قائمة المهام', icon: ListChecks },
   { id: 'focus', label: 'أدوات التركيز', icon: Timer },
@@ -18,10 +19,30 @@ const SECTIONS = [
 const KEY = 'iqra-v1';
 const uid = () => Math.random().toString(36).slice(2, 10);
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const MAX_IMAGES = 3;
+const readImage = (file) => new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    URL.revokeObjectURL(url);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    resolve({ id: uid(), name: file.name, data: dataUrl.split(',')[1], mimeType: 'image/jpeg', preview: dataUrl });
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('تعذر قراءة الصورة. جرّب صورة أخرى.')); };
+  img.src = url;
+});
 const navTitles = Object.fromEntries(SECTIONS.map((section) => [section.id, section.label]));
 
 function IconButton({ label, onClick, children, danger = false, className = '' }) {
   return <button type="button" className={`icon-button ${danger ? 'danger' : ''} ${className}`} aria-label={label} title={label} onClick={onClick}>{children}</button>;
+}
+function ImagePicker({ images, onAdd, onRemove, max = MAX_IMAGES }) {
+  return <div className="field grow"><span>صور الدرس (اختياري، حتى {max} صور)</span><div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 6 }}>{images.map((image) => <div key={image.id} style={{ position: 'relative' }}><img src={image.preview} alt={image.name} style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, border: '1px solid #81734b2c' }} /><button type="button" aria-label="حذف الصورة" onClick={() => onRemove(image.id)} style={{ position: 'absolute', top: -6, insetInlineStart: -6, width: 20, height: 20, borderRadius: 10, border: 0, background: '#354024', color: '#fff', fontSize: 12, lineHeight: '20px', padding: 0 }}>×</button></div>)}{images.length < max && <label className="button button-outline button-small" style={{ cursor: 'pointer' }}><ImagePlus size={16} /> أضف صورة<input type="file" accept="image/*" multiple hidden onChange={onAdd} /></label>}</div></div>;
 }
 function SectionTitle({ eyebrow, title, description, action }) {
   return <div className="section-title"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
@@ -50,6 +71,12 @@ export default function Home() {
   const [examEditor, setExamEditor] = useState(null);
   const [questionDraft, setQuestionDraft] = useState(null);
   const [aiForm, setAiForm] = useState({ topic: '', count: '5', difficulty: 'متوسط', type: 'اختيار من متعدد' });
+  const [aiImages, setAiImages] = useState([]);
+  const [summaryText, setSummaryText] = useState('');
+  const [summaryImages, setSummaryImages] = useState([]);
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
+  const [summaryResult, setSummaryResult] = useState(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
   const [activeExam, setActiveExam] = useState(null);
@@ -137,16 +164,49 @@ export default function Home() {
     else questions.push(normalized);
     setExamEditor({ ...examEditor, questions }); setQuestionDraft(null); setToast('أُضيف السؤال إلى الامتحان.');
   };
+  const pickImages = async (event, current, setImages, setError) => {
+    const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith('image/'));
+    event.target.value = '';
+    if (!files.length) return;
+    const room = MAX_IMAGES - current.length;
+    if (room <= 0) { setError('الحد الأقصى 3 صور.'); return; }
+    try {
+      const added = await Promise.all(files.slice(0, room).map(readImage));
+      setImages((list) => [...list, ...added].slice(0, MAX_IMAGES));
+      setError(files.length > room ? 'تمت إضافة 3 صور فقط، وهذا هو الحد الأقصى.' : '');
+    } catch (error) { setError(error.message || 'تعذر قراءة الصورة.'); }
+  };
+  const addImages = (event) => pickImages(event, aiImages, setAiImages, setAiError);
+  const addSummaryImages = (event) => pickImages(event, summaryImages, setSummaryImages, setSummaryError);
+  const generateSummary = async () => {
+    if (!summaryText.trim() && !summaryImages.length) { setSummaryError('الصق نص الدرس أو أضف صورًا له أولًا.'); return; }
+    setSummaryBusy(true); setSummaryError(''); setSummaryResult(null);
+    try {
+      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'summary', text: summaryText, images: summaryImages.map(({ data, mimeType }) => ({ data, mimeType })) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذر تلخيص الدرس الآن.');
+      if (!data.summary) throw new Error('لم يصل ملخص صالح من الخدمة. جرّب مرة أخرى.');
+      setSummaryResult(data.summary);
+    } catch (error) { setSummaryError(error.message || 'تعذر الاتصال بخدمة التلخيص.'); }
+    finally { setSummaryBusy(false); }
+  };
+  const copySummary = async () => {
+    if (!summaryResult) return;
+    const lines = [summaryResult.title, summaryResult.overview, ...summaryResult.points.map((point) => `• ${point}`), ...summaryResult.terms.map((item) => `${item.term}: ${item.meaning}`)].filter(Boolean);
+    try { await navigator.clipboard.writeText(lines.join('\n')); setToast('تم نسخ الملخص.'); } catch { setToast('تعذر نسخ الملخص.'); }
+  };
   const generateWithAI = async () => {
-    if (!aiForm.topic.trim()) { setAiError('أدخل موضوع الامتحان أولًا.'); return; }
+    if (!aiForm.topic.trim() && !aiImages.length) { setAiError('أدخل موضوع الامتحان أو أضف صور الدرس أولًا.'); return; }
     setAiBusy(true); setAiError('');
     try {
-      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...aiForm, count: Number(aiForm.count) }) });
+      const response = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...aiForm, count: Number(aiForm.count), images: aiImages.map(({ data, mimeType }) => ({ data, mimeType })) }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذر إنشاء الامتحان الآن.');
       if (!Array.isArray(data.questions) || !data.questions.length) throw new Error('لم تُستلم أسئلة صالحة من الخدمة. جرّب مرة أخرى.');
-      setExamEditor({ id: '', title: `امتحان: ${aiForm.topic.trim()}`, type: aiForm.type, createdAt: Date.now(), questions: data.questions.map((question) => ({ ...question, id: uid() })) });
-      setAiError('تم إنشاء مسودة بالذكاء الاصطناعي. راجع الأسئلة والإجابات قبل الحفظ.');
+      const exam = { id: uid(), title: aiForm.topic.trim() ? `امتحان: ${aiForm.topic.trim()}` : 'امتحان من صور الدرس', type: aiForm.type, createdAt: Date.now(), questions: data.questions.map((question) => ({ ...question, id: uid() })) };
+      setExams((previous) => [exam, ...previous]);
+      setAiImages([]);
+      startExam(exam);
     } catch (error) { setAiError(error.message || 'تعذر الاتصال بخدمة التوليد.'); }
     finally { setAiBusy(false); }
   };
@@ -232,7 +292,7 @@ export default function Home() {
 
         {section === 'exams' && !examStage && !examEditor && <>
           <SectionTitle eyebrow="اختبر ما تعلّمت" title="الامتحانات" description="أنشئ امتحانًا خاصًا بك أو جرّب نموذجًا ذكيًا ثم ابدأ الحل." action={<button className="button button-primary" onClick={() => { setExamEditor({ id: '', title: '', type: 'اختيار من متعدد', questions: [] }); setQuestionDraft({ text: '', options: ['', '', '', ''], answerIndex: 0 }); }}><Plus size={17} /> امتحان جديد</button>} />
-          <div className="ai-card"><div className="ai-top"><div className="ai-icon"><Sparkles size={20} /></div><div className="ai-copy"><strong>أنشئ امتحانك بالذكاء الاصطناعي</strong><span>مسودة أسئلة جاهزة للمراجعة قبل البدء.</span></div><span className="optional-pill">اختياري</span></div><div className="ai-fields"><label className="field grow">موضوع الامتحان<input value={aiForm.topic} onChange={(event) => setAiForm({ ...aiForm, topic: event.target.value })} placeholder="مثال: دورة الماء في الطبيعة" maxLength={120} /></label><label className="field">عدد الأسئلة<select value={aiForm.count} onChange={(event) => setAiForm({ ...aiForm, count: event.target.value })}>{[3, 5, 8, 10].map((count) => <option key={count} value={count}>{count} أسئلة</option>)}</select></label><label className="field">الصعوبة<select value={aiForm.difficulty} onChange={(event) => setAiForm({ ...aiForm, difficulty: event.target.value })}><option>سهل</option><option>متوسط</option><option>متقدم</option></select></label><label className="field">نوع الأسئلة<select value={aiForm.type} onChange={(event) => setAiForm({ ...aiForm, type: event.target.value })}><option>اختيار من متعدد</option><option>صح أو خطأ</option></select></label><button className="button button-ai" onClick={generateWithAI} disabled={aiBusy}>{aiBusy ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} />}{aiBusy ? 'جارٍ الإنشاء...' : 'أنشئ الامتحان'}</button></div>{aiError && <div className={`inline-message ${aiError.startsWith('تم إنشاء') ? 'success' : ''}`} role="status">{aiError}</div>}</div>
+          <div className="ai-card"><div className="ai-top"><div className="ai-icon"><Sparkles size={20} /></div><div className="ai-copy"><strong>أنشئ امتحانك بالذكاء الاصطناعي</strong><span>امتحان جاهز يبدأ فورًا بعد الإنشاء.</span></div><span className="optional-pill">اختياري</span></div><div className="ai-fields"><label className="field grow">موضوع الامتحان (اختياري مع الصور)<input value={aiForm.topic} onChange={(event) => setAiForm({ ...aiForm, topic: event.target.value })} placeholder="مثال: دورة الماء في الطبيعة" maxLength={120} /></label><label className="field">عدد الأسئلة<select value={aiForm.count} onChange={(event) => setAiForm({ ...aiForm, count: event.target.value })}>{[3, 5, 8, 10].map((count) => <option key={count} value={count}>{count} أسئلة</option>)}</select></label><label className="field">الصعوبة<select value={aiForm.difficulty} onChange={(event) => setAiForm({ ...aiForm, difficulty: event.target.value })}><option>سهل</option><option>متوسط</option><option>متقدم</option></select></label><label className="field">نوع الأسئلة<select value={aiForm.type} onChange={(event) => setAiForm({ ...aiForm, type: event.target.value })}><option>اختيار من متعدد</option><option>صح أو خطأ</option></select></label><ImagePicker images={aiImages} onAdd={addImages} onRemove={(id) => setAiImages((current) => current.filter((item) => item.id !== id))} /><button className="button button-ai" onClick={generateWithAI} disabled={aiBusy}>{aiBusy ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} />}{aiBusy ? 'جارٍ الإنشاء...' : 'أنشئ الامتحان'}</button></div>{aiError && <div className={`inline-message ${aiError.startsWith('تم إنشاء') ? 'success' : ''}`} role="status">{aiError}</div>}</div>
           <div className="list-heading"><div><h2>امتحاناتك</h2><span>{exams.length} امتحان</span></div><span className="quiet-note">ابدأ من حيث توقفت</span></div>
           {exams.length ? <div className="exam-list">{exams.map((exam) => <article className="exam-card" key={exam.id}><div className="exam-badge"><BookOpen size={21} /></div><div className="exam-info"><strong>{exam.title}</strong><span>{exam.questions.length} {exam.questions.length === 1 ? 'سؤال' : 'أسئلة'} <i /> {exam.type || 'اختيار من متعدد'}</span></div><div className="exam-actions"><button className="button button-primary button-small" onClick={() => startExam(exam)}>ابدأ الامتحان <ArrowLeft size={15} /></button><IconButton label="تعديل الامتحان" onClick={() => { setExamEditor(clone(exam)); setQuestionDraft(null); }}><Pencil size={16} /></IconButton><IconButton label="حذف الامتحان" danger onClick={() => removeExam(exam.id)}><Trash2 size={16} /></IconButton></div></article>)}</div> : <EmptyState icon={GraduationCap} title="لا توجد امتحانات بعد" text="أنشئ امتحانك الأول يدويًا أو بالذكاء الاصطناعي." />}
         </>}
@@ -253,6 +313,17 @@ export default function Home() {
           <SectionTitle eyebrow="أحسنت على إتمام المحاولة" title="نتيجتك" description={`راجع إجاباتك في «${activeExam.title}» وتعلّم من كل سؤال.`} action={<button className="button button-quiet" onClick={() => setExamStage('')}><ArrowRight size={16} /> قائمة الامتحانات</button>} />
           <div className="result-summary"><div className="result-trophy"><Trophy size={27} /></div><div><span className="eyebrow">درجتك النهائية</span><strong>{examScore} <small>/ {activeExam.questions.length}</small></strong></div><div className="score-percent">{Math.round((examScore / activeExam.questions.length) * 100)}<small>٪</small></div><div className="result-comment">{examScore === activeExam.questions.length ? 'رائع! أجبت عن كل الأسئلة بشكل صحيح.' : 'مراجعة الإجابات ستساعدك على تثبيت المعلومة.'}</div><button className="button button-primary" onClick={repeatExam}><RotateCcw size={16} /> أعد الامتحان</button></div>
           <div className="review-list"><h2>مراجعة الإجابات</h2>{activeExam.questions.map((question, index) => { const correct = examAnswers[question.id] === Number(question.answerIndex); return <article className={`review-item ${correct ? 'review-correct' : 'review-wrong'}`} key={question.id}><div className="review-title"><span>{correct ? <CheckCircle2 size={17} /> : <X size={17} />}</span><strong>{index + 1}. {question.text}</strong><b>{correct ? 'إجابة صحيحة' : 'تحتاج مراجعة'}</b></div><p>إجابتك: {examAnswers[question.id] == null ? 'لم تُجب عن السؤال' : question.options[examAnswers[question.id]]}</p>{!correct && <p className="correct-answer">الإجابة الصحيحة: {question.options[question.answerIndex]}</p>}</article>; })}</div>
+        </>}
+
+        {section === 'summary' && <>
+          <SectionTitle eyebrow="ذاكر أسرع" title="تلخيص الدرس" description="الصق نص الدرس أو أضف صورًا له، وسيجهّز لك الذكاء الاصطناعي ملخصًا مرتبًا بالنقاط المهمة." />
+          <div className="ai-card"><div className="ai-top"><div className="ai-icon"><FileText size={20} /></div><div className="ai-copy"><strong>لخّص درسك بالذكاء الاصطناعي</strong><span>راجع الملخص دائمًا مع كتابك.</span></div></div><div className="ai-fields"><label className="field grow">نص الدرس (اختياري مع الصور)<textarea value={summaryText} onChange={(event) => setSummaryText(event.target.value)} rows={6} maxLength={8000} placeholder="الصق نص الدرس هنا..." /></label><ImagePicker images={summaryImages} onAdd={addSummaryImages} onRemove={(id) => setSummaryImages((current) => current.filter((item) => item.id !== id))} /><button className="button button-ai" onClick={generateSummary} disabled={summaryBusy}>{summaryBusy ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} />}{summaryBusy ? 'جارٍ التلخيص...' : 'لخّص الدرس'}</button></div>{summaryError && <div className="inline-message" role="status">{summaryError}</div>}</div>
+          {summaryResult && <div className="panel" style={{ marginTop: 16 }}>
+            <div className="form-title"><h2>{summaryResult.title || 'ملخص الدرس'}</h2><button className="text-button" onClick={copySummary}><Copy size={14} /> نسخ الملخص</button></div>
+            {summaryResult.overview && <p style={{ lineHeight: 2, fontSize: 13 }}>{summaryResult.overview}</p>}
+            {summaryResult.points.length > 0 && <><strong style={{ fontSize: 13 }}>أهم النقاط</strong><ul style={{ paddingInlineStart: 20, lineHeight: 2, fontSize: 13, margin: '6px 0 12px' }}>{summaryResult.points.map((point, index) => <li key={index}>{point}</li>)}</ul></>}
+            {summaryResult.terms.length > 0 && <><strong style={{ fontSize: 13 }}>مصطلحات مهمة</strong><ul style={{ paddingInlineStart: 20, lineHeight: 2, fontSize: 13, margin: '6px 0 0' }}>{summaryResult.terms.map((item, index) => <li key={index}><b>{item.term}:</b> {item.meaning}</li>)}</ul></>}
+          </div>}
         </>}
 
         {section === 'cards' && <>
