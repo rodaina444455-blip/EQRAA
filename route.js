@@ -1,0 +1,129 @@
+import { NextResponse } from 'next/server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+const usage = new Map();
+const WINDOW_MS = 60 * 60 * 1000;
+const MAX_PER_WINDOW = 8;
+
+function limited(ip) {
+  const now = Date.now();
+  if (usage.size > 500) {
+    for (const [key, record] of usage) if (now - record.startedAt >= WINDOW_MS) usage.delete(key);
+  }
+  const current = usage.get(ip);
+  if (!current || now - current.startedAt >= WINDOW_MS) {
+    usage.set(ip, { startedAt: now, count: 1 });
+    return false;
+  }
+  if (current.count >= MAX_PER_WINDOW) return true;
+  current.count += 1;
+  return false;
+}
+
+function extractJson(text) {
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('تعذر قراءة النتيجة. حاول مرة أخرى.');
+  try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { throw new Error('تعذر قراءة النتيجة. حاول مرة أخرى.'); }
+}
+
+function parseModelResponse(text, requestedType, requestedCount) {
+  const data = extractJson(text);
+  if (!Array.isArray(data.questions)) throw new Error('استجابة إنشاء الأسئلة غير مكتملة.');
+  const questions = data.questions.slice(0, requestedCount).map((item) => {
+    const options = requestedType === 'صح أو خطأ' ? ['صحيح', 'خطأ'] : (Array.isArray(item?.options) ? item.options.slice(0, 4) : item?.options);
+    const answerIndex = Number(item?.answerIndex);
+    if (typeof item?.text !== 'string' || !item.text.trim() || !Array.isArray(options) || options.length < 2 || options.some((option) => typeof option !== 'string' || !option.trim()) || !Number.isInteger(answerIndex) || answerIndex < 0 || answerIndex >= options.length) return null;
+    return { text: item.text.trim().slice(0, 400), options: options.slice(0, 4).map((option) => option.trim().slice(0, 160)), answerIndex };
+  }).filter(Boolean);
+  if (!questions.length) throw new Error('لم يتم إنشاء أسئلة صالحة. جرّب موضوعًا آخر.');
+  return questions;
+}
+
+function parseSummary(text) {
+  const data = extractJson(text);
+  const str = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const points = Array.isArray(data.points) ? data.points.map((point) => str(point, 300)).filter(Boolean).slice(0, 12) : [];
+  const terms = Array.isArray(data.terms) ? data.terms.map((item) => ({ term: str(item?.term, 60), meaning: str(item?.meaning, 200) })).filter((item) => item.term && item.meaning).slice(0, 8) : [];
+  const summary = { title: str(data.title, 120), overview: str(data.overview, 600), points, terms };
+  if (!summary.overview && !points.length) throw new Error('لم يتم إنشاء ملخص صالح. تأكد أن النص أو الصور واضحة.');
+  return summary;
+}
+
+async function askGemini(apiKey, parts, { temperature = 0.55, maxOutputTokens = 5000 } = {}) {
+  try {
+    const response = await fetch(GEMINI_URL, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens } }),
+      signal: AbortSignal.timeout(50000),
+    });
+    if (!response.ok) {
+      const status = response.status;
+      if (status === 429) return { error: NextResponse.json({ error: 'خدمة Gemini مشغولة الآن أو تجاوزت حدها. حاول لاحقًا.' }, { status: 429 }) };
+      if (status === 400 || status === 403) return { error: NextResponse.json({ error: 'تعذر استخدام مفتاح Gemini. تحقق من صلاحية GEMINI_API_KEY وإعدادات المشروع.' }, { status: 502 }) };
+      return { error: NextResponse.json({ error: 'لم تنجح خدمة Gemini في تنفيذ الطلب. حاول مرة أخرى لاحقًا.' }, { status: 502 }) };
+    }
+    const result = await response.json();
+    const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
+    if (!text) throw new Error('لم تصل نتيجة من Gemini.');
+    return { text };
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return { error: NextResponse.json({ error: 'استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.' }, { status: 504 }) };
+    return { error: NextResponse.json({ error: 'تعذر الاتصال بخدمة Gemini أو قراءة ردّها. حاول مرة أخرى لاحقًا.' }, { status: 502 }) };
+  }
+}
+
+export async function POST(request) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return NextResponse.json({ error: 'التوليد بالذكاء الاصطناعي غير مُعدّ بعد. أضف GEMINI_API_KEY إلى متغيرات بيئة الخادم.' }, { status: 503 });
+  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  if (limited(ip)) return NextResponse.json({ error: 'وصلت إلى حد الاستخدام المؤقت. انتظر قليلًا ثم حاول من جديد.' }, { status: 429 });
+
+  let body;
+  try { body = await request.json(); } catch { return NextResponse.json({ error: 'تعذر قراءة الطلب. تحقق من البيانات وحاول مجددًا.' }, { status: 400 }); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'بيانات الطلب غير صالحة.' }, { status: 400 });
+
+  const rawImages = Array.isArray(body.images) ? body.images.slice(0, 3) : [];
+  const images = rawImages.filter((image) => image && typeof image.data === 'string' && ['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType) && image.data.length > 0 && image.data.length < 2500000 && /^[A-Za-z0-9+/=]+$/.test(image.data));
+  if (images.length !== rawImages.length) return NextResponse.json({ error: 'تعذر قراءة الصور. جرّب صورًا أخرى.' }, { status: 400 });
+  const imageParts = images.map((image) => ({ inline_data: { mime_type: image.mimeType, data: image.data } }));
+
+  if (body.mode === 'summary') {
+    const lessonText = typeof body.text === 'string' ? body.text.trim().slice(0, 8000).replace(/[<>]/g, '') : '';
+    if (!lessonText && !images.length) return NextResponse.json({ error: 'الصق نص الدرس أو أضف صورًا له أولًا.' }, { status: 400 });
+    const summaryPrompt = `لخّص الدرس التالي تلخيصًا عربيًا واضحًا ومناسبًا لطالب.${images.length ? ' جزء من الدرس موجود في الصور المرفقة.' : ''}${lessonText ? ` نص الدرس: """${lessonText}"""` : ''} اعتمد فقط على المعلومات الموجودة في الدرس ولا تضف معلومات من خارجه. أعد JSON فقط بالشكل {"title":"عنوان قصير","overview":"فقرة قصيرة من جملتين إلى ثلاث","points":["نقطة مهمة","..."],"terms":[{"term":"مصطلح","meaning":"معناه"}]}. اجعل النقاط من 5 إلى 10 نقاط مختصرة، والمصطلحات من 0 إلى 6، وتجنب أي كلام خارج JSON. إن كانت الصور غير واضحة أو لا تحتوي على محتوى تعليمي فأعد {"title":"","overview":"","points":[],"terms":[]}.`;
+    const answer = await askGemini(apiKey, [...imageParts, { text: summaryPrompt }], { temperature: 0.3, maxOutputTokens: 4000 });
+    if (answer.error) return answer.error;
+    try {
+      return NextResponse.json({ summary: parseSummary(answer.text) }, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      return NextResponse.json({ error: error.message || 'تعذر قراءة الملخص. حاول مرة أخرى.' }, { status: 502 });
+    }
+  }
+
+  const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 120) : '';
+  const count = Number(body.count);
+  const difficulty = ['سهل', 'متوسط', 'متقدم'].includes(body.difficulty) ? body.difficulty : 'متوسط';
+  const type = ['اختيار من متعدد', 'صح أو خطأ'].includes(body.type) ? body.type : 'اختيار من متعدد';
+  if ((!topic && !images.length) || !Number.isInteger(count) || count < 1 || count > 10) return NextResponse.json({ error: 'أدخل موضوعًا أو أضف صور الدرس، واختر عددًا بين 1 و10 أسئلة.' }, { status: 400 });
+
+  const format = type === 'صح أو خطأ' ? 'For each question provide a two-item options array exactly ["صحيح","خطأ"].' : 'For each question provide exactly four concise Arabic answer options.';
+  const cleanTopic = topic.replace(/[<>]/g, '');
+  const subject = images.length
+    ? `أنشئ امتحانًا عربيًا تعليميًا اعتمادًا على محتوى صور الدرس المرفقة${cleanTopic ? ` (الموضوع: "${cleanTopic}")` : ''}. اعتمد فقط على المعلومات الموجودة في الصور ولا تضف معلومات من خارجها. إن كانت الصور غير واضحة أو لا تحتوي على محتوى تعليمي فأعد {"questions":[]}.`
+    : `أنشئ امتحانًا عربيًا تعليميًا حول الموضوع التالي: "${cleanTopic}".`;
+  const prompt = `${subject} المستوى: ${difficulty}. عدد الأسئلة المطلوب: ${count}. نوع الأسئلة: ${type}. أعد JSON فقط بالشكل {"questions":[{"text":"...","options":["...","..."],"answerIndex":0}]}. ${format} يجب أن يكون answerIndex رقم فهرس يبدأ من صفر، والأسئلة دقيقة ومناسبة للموضوع، وتجنب الإضافات خارج JSON.`;
+
+  const answer = await askGemini(apiKey, [...imageParts, { text: prompt }]);
+  if (answer.error) return answer.error;
+  try {
+    return NextResponse.json({ questions: parseModelResponse(answer.text, type, count) }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch {
+    return NextResponse.json({ error: 'تعذر قراءة الأسئلة الناتجة أو لم تكن صالحة. حاول مرة أخرى أو جرّب موضوعًا آخر.' }, { status: 502 });
+  }
+}
