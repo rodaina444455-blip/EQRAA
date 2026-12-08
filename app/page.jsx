@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   AlarmClock, ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2,
   ChevronLeft, ChevronRight, Copy, FileText, GraduationCap, ImagePlus, Layers3, ListChecks,
-  LoaderCircle, Menu, Pause, Pencil, Play, Plus, RotateCcw, Sparkles, Timer,
+  LoaderCircle, Menu, Pause, Pencil, Play, Plus, RotateCcw, Search, Sparkles, StickyNote, Timer,
   Trash2, Trophy, X, Zap,
 } from 'lucide-react';
 
@@ -12,14 +12,17 @@ const SECTIONS = [
   { id: 'home', label: 'الرئيسية', icon: BookOpen },
   { id: 'exams', label: 'الامتحانات', icon: GraduationCap },
   { id: 'summary', label: 'تلخيص الدرس', icon: FileText },
+  { id: 'notes', label: 'الملحوظات', icon: StickyNote },
   { id: 'cards', label: 'البطاقات التعليمية', icon: Layers3 },
   { id: 'tasks', label: 'قائمة المهام', icon: ListChecks },
+  { id: 'progress', label: 'تقدّمي', icon: Trophy },
   { id: 'focus', label: 'أدوات التركيز', icon: Timer },
 ];
 const KEY = 'iqra-v1';
 const uid = () => Math.random().toString(36).slice(2, 10);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const MAX_IMAGES = 3;
+const NOTE_CATS = ['محاضرات', 'أفكار', 'مهم', 'عام'];
 const readImage = (file) => new Promise((resolve, reject) => {
   const url = URL.createObjectURL(file);
   const img = new Image();
@@ -41,8 +44,21 @@ const navTitles = Object.fromEntries(SECTIONS.map((section) => [section.id, sect
 function IconButton({ label, onClick, children, danger = false, className = '' }) {
   return <button type="button" className={`icon-button ${danger ? 'danger' : ''} ${className}`} aria-label={label} title={label} onClick={onClick}>{children}</button>;
 }
+function ProgressPanel({ results, tasks }) {
+  const recent = results.slice(-8);
+  const done = tasks.filter((task) => task.done).length;
+  const total = tasks.length;
+  const taskPercent = total ? Math.round((done / total) * 100) : 0;
+  const average = results.length ? Math.round(results.reduce((sum, item) => sum + (item.score / item.total) * 100, 0) / results.length) : 0;
+  return <section className="progress-panel" aria-label="تقدّمك">
+    <div className="progress-card"><div className="progress-head"><h2>درجات امتحاناتك</h2><span>{results.length ? `المتوسط ${average}%` : 'لا توجد نتائج بعد'}</span></div>
+      {recent.length ? <div className="score-chart" role="img" aria-label="رسم بياني لدرجات الامتحانات">{recent.map((item) => { const percent = Math.round((item.score / item.total) * 100); return <div className="score-col" key={item.id}><span className="score-value">{percent}%</span><div className="score-track"><div className="score-bar" style={{ height: `${Math.max(percent, 4)}%` }} /></div><small title={item.title}>{item.title.replace('امتحان: ', '').slice(0, 10)}</small></div>; })}</div> : <p className="progress-empty">أنهِ امتحانًا ليظهر هنا رسم بياني لدرجاتك.</p>}
+    </div>
+    <div className="progress-card"><div className="progress-head"><h2>المهام المنجزة</h2><span>{done} من {total}</span></div><div className="task-progress" role="progressbar" aria-valuenow={taskPercent} aria-valuemin={0} aria-valuemax={100} aria-label="نسبة المهام المنجزة"><div style={{ width: `${taskPercent}%` }} /></div><p className="progress-note">{total ? `أنجزت ${taskPercent}% من مهامك` : 'أضف مهامًا في قائمة المهام لتتابع تقدّمك.'}</p></div>
+  </section>;
+}
 function ImagePicker({ images, onAdd, onRemove, max = MAX_IMAGES }) {
-  return <div className="field grow"><span>صور الدرس (اختياري، حتى {max} صور)</span><div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 6 }}>{images.map((image) => <div key={image.id} style={{ position: 'relative' }}><img src={image.preview} alt={image.name} style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, border: '1px solid #81734b2c' }} /><button type="button" aria-label="حذف الصورة" onClick={() => onRemove(image.id)} style={{ position: 'absolute', top: -6, insetInlineStart: -6, width: 20, height: 20, borderRadius: 10, border: 0, background: '#354024', color: '#fff', fontSize: 12, lineHeight: '20px', padding: 0 }}>×</button></div>)}{images.length < max && <label className="button button-outline button-small" style={{ cursor: 'pointer' }}><ImagePlus size={16} /> أضف صورة<input type="file" accept="image/*" multiple hidden onChange={onAdd} /></label>}</div></div>;
+  return <div className="field grow"><span>صور الدرس (اختياري، حتى {max} صور)</span><div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 6 }}>{images.map((image) => <div key={image.id} style={{ position: 'relative' }}><img src={image.preview} alt={image.name} style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, border: '1px solid #5b43c42c' }} /><button type="button" aria-label="حذف الصورة" onClick={() => onRemove(image.id)} style={{ position: 'absolute', top: -6, insetInlineStart: -6, width: 20, height: 20, borderRadius: 10, border: 0, background: '#5b43c4', color: '#fff', fontSize: 12, lineHeight: '20px', padding: 0 }}>×</button></div>)}{images.length < max && <label className="button button-outline button-small" style={{ cursor: 'pointer' }}><ImagePlus size={16} /> أضف صورة<input type="file" accept="image/*" multiple hidden onChange={onAdd} /></label>}</div></div>;
 }
 function SectionTitle({ eyebrow, title, description, action }) {
   return <div className="section-title"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
@@ -67,6 +83,11 @@ export default function Home() {
   const [exams, setExams] = useState([]);
   const [decks, setDecks] = useState([]);
   const [tasks, setTasks] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [results, setResults] = useState([]);
+  const [noteEditor, setNoteEditor] = useState(null);
+  const [noteQuery, setNoteQuery] = useState('');
+  const [noteFilter, setNoteFilter] = useState('الكل');
   const [toast, setToast] = useState('');
   const [examEditor, setExamEditor] = useState(null);
   const [questionDraft, setQuestionDraft] = useState(null);
@@ -107,15 +128,17 @@ export default function Home() {
       setExams(Array.isArray(saved?.exams) ? saved.exams : []);
       setDecks(Array.isArray(saved?.decks) ? saved.decks : []);
       setTasks(Array.isArray(saved?.tasks) ? saved.tasks : []);
+      setNotes(Array.isArray(saved?.notes) ? saved.notes : []);
+      setResults(Array.isArray(saved?.results) ? saved.results : []);
     } catch {
-      setExams([]); setDecks([]); setTasks([]);
+      setExams([]); setDecks([]); setTasks([]); setNotes([]); setResults([]);
     }
     setReady(true);
   }, []);
   useEffect(() => {
     if (!ready) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ exams, decks, tasks })); } catch { setToast('تعذر حفظ البيانات على هذا الجهاز.'); }
-  }, [exams, decks, tasks, ready]);
+    try { localStorage.setItem(KEY, JSON.stringify({ exams, decks, tasks, notes, results })); } catch { setToast('تعذر حفظ البيانات على هذا الجهاز.'); }
+  }, [exams, decks, tasks, notes, results, ready]);
   useEffect(() => {
     if (!toast) return undefined;
     const timeout = window.setTimeout(() => setToast(''), 3200);
@@ -213,6 +236,7 @@ export default function Home() {
   const submitExam = () => {
     const score = activeExam.questions.reduce((sum, question) => sum + (examAnswers[question.id] === Number(question.answerIndex) ? 1 : 0), 0);
     setExamScore(score); setExamStage('result');
+    setResults((previous) => [...previous, { id: uid(), examId: activeExam.id, title: activeExam.title, score, total: activeExam.questions.length, date: Date.now() }].slice(-30));
   };
   const repeatExam = () => { setExamIndex(0); setExamAnswers({}); setExamScore(null); setExamStage('taking'); };
   const removeExam = (id) => { if (window.confirm('هل تريد حذف هذا الامتحان؟')) { setExams((items) => items.filter((item) => item.id !== id)); setToast('تم حذف الامتحان.'); } };
@@ -244,6 +268,21 @@ export default function Home() {
   };
   const toggleTask = (id) => setTasks((previous) => previous.map((task) => task.id === id ? { ...task, done: !task.done } : task));
   const deleteTask = (id) => setTasks((previous) => previous.filter((task) => task.id !== id));
+  const saveNote = () => {
+    if (!noteEditor || (!noteEditor.title.trim() && !noteEditor.body.trim())) { setToast('اكتب عنوانًا أو ملحوظة أولًا.'); return; }
+    const note = { id: noteEditor.id || uid(), title: noteEditor.title.trim() || 'بدون عنوان', body: noteEditor.body.trim(), category: noteEditor.category, updatedAt: Date.now() };
+    setNotes((previous) => noteEditor.id ? previous.map((item) => item.id === note.id ? note : item) : [note, ...previous]);
+    setNoteEditor(null); setToast('تم حفظ الملحوظة.');
+  };
+  const deleteNote = (id) => setNotes((previous) => previous.filter((item) => item.id !== id));
+  const saveSummaryAsNote = () => {
+    if (!summaryResult) return;
+    const body = [summaryResult.overview, ...summaryResult.points.map((point) => `• ${point}`), ...summaryResult.terms.map((item) => `${item.term}: ${item.meaning}`)].filter(Boolean).join('\n');
+    setNotes((previous) => [{ id: uid(), title: summaryResult.title || 'ملخص الدرس', body: body.slice(0, 4000), category: 'محاضرات', updatedAt: Date.now() }, ...previous]);
+    setToast('تم حفظ الملخص في الملحوظات.');
+  };
+  const visibleNotes = notes.filter((item) => (noteFilter === 'الكل' || item.category === noteFilter) && (!noteQuery.trim() || `${item.title} ${item.body}`.includes(noteQuery.trim())));
+  const bottomItem = (id, label) => { const Icon = SECTIONS.find((entry) => entry.id === id).icon; return <button key={id} className={`bn-item ${section === id ? 'active' : ''}`} onClick={() => openSection(id)}><Icon size={21} strokeWidth={1.8} /><span>{label}</span></button>; };
   const editTask = (task) => { setTaskText(task.text); setTaskEditId(task.id); };
 
   const toggleStopwatch = () => {
@@ -282,12 +321,14 @@ export default function Home() {
           <section className="welcome-banner"><div className="welcome-copy"><span className="welcome-tag"><Sparkles size={14} /> مساحتك، على طريقتك</span><h1>رحلتك نحو مذاكرة<br /><em>أذكى</em> تبدأ هنا</h1><p>رتّب أفكارك، اختبر معلوماتك، وخذ وقتك خطوة بخطوة. أدوات بسيطة تساعدك على إنجاز أكثر بهدوء.</p><button className="button button-light" onClick={() => openSection('exams')}>ابدأ المذاكرة <ArrowLeft size={16} /></button></div><div className="banner-art" aria-hidden="true"><div className="art-sun" /><div className="art-book"><div /><div /><span>اقرأ</span></div><div className="art-leaf leaf-one" /><div className="art-leaf leaf-two" /><div className="art-spark spark-one">✦</div><div className="art-spark spark-two">✳</div><div className="art-orbit" /></div></section>
           <div className="overview-row"><div><span className="eyebrow">لوحة اليوم</span><h2>أدوات تساعدك على التقدّم</h2></div><span className="overview-hint"><CheckCircle2 size={15} /> بياناتك محفوظة تلقائيًا</span></div>
           <section className="tool-grid">
-            <button className="tool-card tool-olive" onClick={() => openSection('exams')}><span className="tool-icon"><GraduationCap size={23} /></span><span className="tool-kicker">اختبر نفسك</span><strong>الامتحانات</strong><p>أنشئ اختبارًا أو راجع ما تعلّمته.</p><span className="tool-link">استكشف الامتحانات <ArrowLeft size={15} /></span><span className="tool-number">٠١</span></button>
-            <button className="tool-card tool-cream" onClick={() => openSection('summary')}><span className="tool-icon"><FileText size={22} /></span><span className="tool-kicker">ذاكر أسرع</span><strong>تلخيص الدرس</strong><p>حوّل نص الدرس أو صوره إلى ملخص مرتب.</p><span className="tool-link">لخّص درسك <ArrowLeft size={15} /></span><span className="tool-number">٠٢</span></button>
-            <button className="tool-card tool-sage" onClick={() => openSection('cards')}><span className="tool-icon"><Layers3 size={22} /></span><span className="tool-kicker">تذكّر بسهولة</span><strong>البطاقات التعليمية</strong><p>راجع المصطلحات بأسلوب السؤال والجواب.</p><span className="tool-link">افتح البطاقات <ArrowLeft size={15} /></span><span className="tool-number">٠٣</span></button>
-            <button className="tool-card tool-sand" onClick={() => openSection('tasks')}><span className="tool-icon"><ListChecks size={22} /></span><span className="tool-kicker">رتّب أولوياتك</span><strong>قائمة المهام</strong><p>{pendingCount ? `تبقّى لديك ${pendingCount} ${pendingCount === 1 ? 'مهمة' : 'مهام'} لتنجزها.` : 'أضف مهمة جديدة لخطتك الدراسية.'}</p><span className="tool-link">نظّم يومك <ArrowLeft size={15} /></span><span className="tool-number">٠٤</span></button>
-            <button className="tool-card tool-cream" onClick={() => openSection('focus')}><span className="tool-icon"><Timer size={22} /></span><span className="tool-kicker">ركّز على الآن</span><strong>أدوات التركيز</strong><p>جلسة هادئة، ومؤقّت يساعدك على الالتزام.</p><span className="tool-link">ابدأ جلسة <ArrowLeft size={15} /></span><span className="tool-number">٠٥</span></button>
+            <button className="tool-card tool-lav" onClick={() => openSection('exams')}><span className="tool-icon"><GraduationCap size={23} /></span><span className="tool-kicker">اختبر نفسك</span><strong>الامتحانات</strong><p>أنشئ اختبارًا أو راجع ما تعلّمته.</p><span className="tool-link">استكشف الامتحانات <ArrowLeft size={15} /></span><span className="tool-number">٠١</span></button>
+            <button className="tool-card tool-mint" onClick={() => openSection('summary')}><span className="tool-icon"><FileText size={22} /></span><span className="tool-kicker">ذاكر أسرع</span><strong>تلخيص الدرس</strong><p>حوّل نص الدرس أو صوره إلى ملخص مرتب.</p><span className="tool-link">لخّص درسك <ArrowLeft size={15} /></span><span className="tool-number">٠٢</span></button>
+            <button className="tool-card tool-sky" onClick={() => openSection('cards')}><span className="tool-icon"><Layers3 size={22} /></span><span className="tool-kicker">تذكّر بسهولة</span><strong>البطاقات التعليمية</strong><p>راجع المصطلحات بأسلوب السؤال والجواب.</p><span className="tool-link">افتح البطاقات <ArrowLeft size={15} /></span><span className="tool-number">٠٣</span></button>
+            <button className="tool-card tool-pink" onClick={() => openSection('notes')}><span className="tool-icon"><StickyNote size={22} /></span><span className="tool-kicker">دوّن أفكارك</span><strong>الملحوظات</strong><p>سجّل ملحوظاتك ومراجعاتك السريعة.</p><span className="tool-link">افتح الملحوظات <ArrowLeft size={15} /></span><span className="tool-number">٠٤</span></button>
+            <button className="tool-card tool-peach" onClick={() => openSection('tasks')}><span className="tool-icon"><ListChecks size={22} /></span><span className="tool-kicker">رتّب أولوياتك</span><strong>قائمة المهام</strong><p>{pendingCount ? `تبقّى لديك ${pendingCount} ${pendingCount === 1 ? 'مهمة' : 'مهام'} لتنجزها.` : 'أضف مهمة جديدة لخطتك الدراسية.'}</p><span className="tool-link">نظّم يومك <ArrowLeft size={15} /></span><span className="tool-number">٠٥</span></button>
+            <button className="tool-card tool-teal" onClick={() => openSection('focus')}><span className="tool-icon"><Timer size={22} /></span><span className="tool-kicker">ركّز على الآن</span><strong>أدوات التركيز</strong><p>جلسة هادئة، ومؤقّت يساعدك على الالتزام.</p><span className="tool-link">ابدأ جلسة <ArrowLeft size={15} /></span><span className="tool-number">٠٦</span></button>
           </section>
+          <ProgressPanel results={results} tasks={tasks} />
           <section className="home-lower"><div className="quote-card"><div className="quote-mark">“</div><p>لا يشترط أن تنهي كل شيء اليوم، فقط ابدأ بخطوة.</p><span>تذكيرك اللطيف لهذا اليوم</span></div><div className="quick-stats"><div className="stat-head"><strong>تقدّمك حتى الآن</strong><span>على هذا الجهاز</span></div><div className="stats-list"><div><span className="stat-symbol"><GraduationCap size={17} /></span><span>امتحاناتك</span><b>{exams.length}</b></div><div><span className="stat-symbol"><Layers3 size={17} /></span><span>بطاقات تمت مراجعتها</span><b>{totalReviewed}</b></div><div><span className="stat-symbol"><Check size={17} /></span><span>مهام مكتملة</span><b>{tasks.filter((task) => task.done).length}</b></div></div></div></section>
         </>}
 
@@ -316,11 +357,23 @@ export default function Home() {
           <div className="review-list"><h2>مراجعة الإجابات</h2>{activeExam.questions.map((question, index) => { const correct = examAnswers[question.id] === Number(question.answerIndex); return <article className={`review-item ${correct ? 'review-correct' : 'review-wrong'}`} key={question.id}><div className="review-title"><span>{correct ? <CheckCircle2 size={17} /> : <X size={17} />}</span><strong>{index + 1}. {question.text}</strong><b>{correct ? 'إجابة صحيحة' : 'تحتاج مراجعة'}</b></div><p>إجابتك: {examAnswers[question.id] == null ? 'لم تُجب عن السؤال' : question.options[examAnswers[question.id]]}</p>{!correct && <p className="correct-answer">الإجابة الصحيحة: {question.options[question.answerIndex]}</p>}</article>; })}</div>
         </>}
 
+        {section === 'notes' && <>
+          <SectionTitle eyebrow="دوّن أفكارك" title="الملحوظات" description="سجّل ملحوظاتك ومراجعاتك السريعة في مكان واحد." action={<button className="button button-primary" onClick={() => setNoteEditor({ id: '', title: '', body: '', category: 'عام' })}><Plus size={17} /> ملحوظة جديدة</button>} />
+          {noteEditor && <div className="note-editor"><label className="field">العنوان<input value={noteEditor.title} onChange={(event) => setNoteEditor({ ...noteEditor, title: event.target.value })} maxLength={80} placeholder="مثال: قواعد المضارع البسيط" /></label><label className="field">الملحوظة<textarea rows={6} value={noteEditor.body} onChange={(event) => setNoteEditor({ ...noteEditor, body: event.target.value })} maxLength={4000} placeholder="اكتب ملحوظتك هنا..." /></label><div className="note-cats">{NOTE_CATS.map((cat) => <button type="button" key={cat} className={`note-chip ${noteEditor.category === cat ? 'active' : ''}`} onClick={() => setNoteEditor({ ...noteEditor, category: cat })}>{cat}</button>)}</div><div className="note-editor-actions"><button className="button button-primary" onClick={saveNote}><Check size={16} /> حفظ الملحوظة</button><button className="button button-quiet" onClick={() => setNoteEditor(null)}>إلغاء</button></div></div>}
+          <div className="note-tools"><label className="note-search"><Search size={18} /><input aria-label="بحث في الملحوظات" value={noteQuery} onChange={(event) => setNoteQuery(event.target.value)} placeholder="ابحث في ملحوظاتك..." /></label><div className="note-filters">{['الكل', ...NOTE_CATS].map((cat) => <button type="button" key={cat} className={`note-chip ${noteFilter === cat ? 'active' : ''}`} onClick={() => setNoteFilter(cat)}>{cat}</button>)}</div></div>
+          {visibleNotes.length ? <div className="note-grid">{visibleNotes.map((item) => <article className="note-card" data-cat={item.category} key={item.id}><div className="note-card-top"><span className="note-cat">{item.category}</span><div className="note-actions"><IconButton label="تعديل الملحوظة" onClick={() => setNoteEditor({ id: item.id, title: item.title, body: item.body, category: item.category })}><Pencil size={15} /></IconButton><IconButton label="حذف الملحوظة" danger onClick={() => deleteNote(item.id)}><Trash2 size={15} /></IconButton></div></div><strong>{item.title}</strong><p>{item.body}</p><time>{new Date(item.updatedAt).toLocaleDateString('ar-EG')}</time></article>)}</div> : <div className="note-empty">{notes.length ? 'لا توجد ملحوظات مطابقة للبحث.' : 'لا توجد ملحوظات بعد. اضغط «ملحوظة جديدة» لتبدأ.'}</div>}
+        </>}
+
+        {section === 'progress' && <>
+          <SectionTitle eyebrow="تابع إنجازك" title="تقدّمي" description="شاهد درجات امتحاناتك والمهام التي أنجزتها في مكان واحد." />
+          <ProgressPanel results={results} tasks={tasks} />
+        </>}
+
         {section === 'summary' && <>
           <SectionTitle eyebrow="ذاكر أسرع" title="تلخيص الدرس" description="الصق نص الدرس أو أضف صورًا له، وسيجهّز لك الذكاء الاصطناعي ملخصًا مرتبًا بالنقاط المهمة." />
           <div className="ai-card"><div className="ai-top"><div className="ai-icon"><FileText size={20} /></div><div className="ai-copy"><strong>لخّص درسك بالذكاء الاصطناعي</strong><span>راجع الملخص دائمًا مع كتابك.</span></div></div><div className="ai-fields"><label className="field grow">نص الدرس (اختياري مع الصور)<textarea value={summaryText} onChange={(event) => setSummaryText(event.target.value)} rows={6} maxLength={8000} placeholder="اختياري: الصق نص الدرس هنا، أو اكتفِ بإضافة صورة بدون كتابة." /></label><ImagePicker images={summaryImages} onAdd={addSummaryImages} onRemove={(id) => setSummaryImages((current) => current.filter((item) => item.id !== id))} /><button className="button button-ai" onClick={generateSummary} disabled={summaryBusy}>{summaryBusy ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} />}{summaryBusy ? 'جارٍ التلخيص...' : 'لخّص الدرس'}</button></div>{summaryError && <div className="inline-message" role="status">{summaryError}</div>}</div>
           {summaryResult && <div className="panel" style={{ marginTop: 16 }}>
-            <div className="form-title"><h2>{summaryResult.title || 'ملخص الدرس'}</h2><button className="text-button" onClick={copySummary}><Copy size={14} /> نسخ الملخص</button></div>
+            <div className="form-title"><h2>{summaryResult.title || 'ملخص الدرس'}</h2><div style={{ display: 'flex', gap: 12 }}><button className="text-button" onClick={saveSummaryAsNote}><StickyNote size={14} /> احفظه كملحوظة</button><button className="text-button" onClick={copySummary}><Copy size={14} /> نسخ الملخص</button></div></div>
             {summaryResult.overview && <p style={{ lineHeight: 2, fontSize: 13 }}>{summaryResult.overview}</p>}
             {summaryResult.points.length > 0 && <><strong style={{ fontSize: 13 }}>أهم النقاط</strong><ul style={{ paddingInlineStart: 20, lineHeight: 2, fontSize: 13, margin: '6px 0 12px' }}>{summaryResult.points.map((point, index) => <li key={index}>{point}</li>)}</ul></>}
             {summaryResult.terms.length > 0 && <><strong style={{ fontSize: 13 }}>مصطلحات مهمة</strong><ul style={{ paddingInlineStart: 20, lineHeight: 2, fontSize: 13, margin: '6px 0 0' }}>{summaryResult.terms.map((item, index) => <li key={index}><b>{item.term}:</b> {item.meaning}</li>)}</ul></>}
@@ -346,6 +399,7 @@ export default function Home() {
         <footer className="page-footer"><span>اقرأ</span><i /> مساحة بسيطة لمذاكرة أكثر ذكاءً</footer>
       </div>
     </main>
+    <nav className="bottom-nav" aria-label="التنقل السريع">{bottomItem('home', 'الرئيسية')}{bottomItem('exams', 'الامتحانات')}<button className="bn-fab" aria-label="ابدأ جلسة تركيز" onClick={() => openSection('focus')}><Timer size={24} /></button>{bottomItem('notes', 'ملحوظات')}{bottomItem('tasks', 'المهام')}</nav>
     {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
   </div>;
 }
