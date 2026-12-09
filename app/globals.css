@@ -325,3 +325,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .summary-image{width:100%;max-width:520px;border-radius:14px;border:1px solid var(--line);display:block;margin:8px 0}
 .install-button{display:inline-flex;align-items:center;gap:6px;border:0;background:var(--primary);color:#fff;border-radius:20px;padding:0 14px;height:40px;font:700 13px Cairo,sans-serif;cursor:pointer}
 
+
+/* تسجيل الدخول */
+.auth-backdrop{position:fixed;inset:0;z-index:100;background:rgba(43,34,80,.55);display:grid;place-items:center;padding:16px;overflow:auto}
+.auth-card{position:relative;width:100%;max-width:400px;background:var(--white);border-radius:22px;padding:28px 22px 22px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;max-height:100%;overflow:auto}
+.auth-card h2{margin:4px 0 0;font-size:22px;text-align:center}
+.auth-sub{margin:0 0 4px;font-size:12px;color:var(--muted);text-align:center;line-height:1.8}
+.auth-mark{margin:0 auto}
+.auth-close{position:absolute;top:12px;left:12px;border:0;background:transparent;color:var(--muted);padding:6px}
+.auth-form{display:grid;gap:10px}
+.auth-or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px}
+.auth-or:before,.auth-or:after{content:'';flex:1;height:1px;background:var(--line)}
+.auth-switch{align-self:center}
+.auth-google{width:100%}
+.login-button{height:31px;padding:0 12px;border:0;border-radius:20px;background:var(--primary);color:#fff;font-weight:700;font-size:11px;display:inline-flex;align-items:center;gap:6px}
+.user-menu{position:absolute;top:62px;left:clamp(12px,4vw,56px);z-index:40;background:var(--white);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:12px;min-width:190px;display:grid;gap:8px}
+.user-menu strong{font-size:13px}.user-menu small{color:var(--muted);direction:ltr;text-align:right;word-break:break-all}
+.avatar{cursor:pointer}

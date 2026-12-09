@@ -8,6 +8,8 @@ import {
   Trash2, Trophy, Volume2, X, Zap,
 } from 'lucide-react';
 
+import { AUTH_ENABLED, AuthModal, GUEST_KEY, displayName, useAuth } from './auth';
+
 const SECTIONS = [
   { id: 'home', label: 'الرئيسية', icon: BookOpen },
   { id: 'exams', label: 'الامتحانات', icon: GraduationCap },
@@ -80,6 +82,9 @@ function formatClock(totalSeconds, centiseconds = false) {
 
 export default function Home() {
   const [section, setSection] = useState('home');
+  const auth = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [exams, setExams] = useState([]);
@@ -147,6 +152,11 @@ export default function Home() {
     }
     setReady(true);
   }, []);
+  useEffect(() => {
+    if (!ready || !AUTH_ENABLED || auth.loading || auth.user) return;
+    try { if (!localStorage.getItem(GUEST_KEY)) setAuthOpen(true); } catch { setAuthOpen(true); }
+  }, [ready, auth.loading, auth.user]);
+  useEffect(() => { if (auth.user) setAuthOpen(false); }, [auth.user]);
   useEffect(() => {
     const onPrompt = (event) => { event.preventDefault(); setInstallEvent(event); };
     const onInstalled = () => setInstallEvent(null);
@@ -426,7 +436,8 @@ export default function Home() {
     </aside>
 
     <main className="main-area" id="main" tabIndex={-1}>
-      <header className="topbar"><div className="topbar-start"><button className="menu-toggle" aria-label="فتح القائمة" onClick={() => setMenuOpen(true)}><Menu size={21} /></button><span className="breadcrumb">مساحة التعلّم <ChevronLeft size={14} /> <b>{navTitles[section]}</b></span></div><div className="topbar-end"><span className="today-pill"><Zap size={14} /> خطوة صغيرة، إنجاز كبير</span>{installEvent && <button className="install-button" onClick={installApp}><Download size={15} /> ثبّت التطبيق</button>}<button className="a11y-button" aria-label="إمكانية الوصول" aria-expanded={a11yOpen} onClick={() => setA11yOpen((open) => !open)}><Accessibility size={19} /></button><div className="avatar">ط</div></div></header>
+      <header className="topbar"><div className="topbar-start"><button className="menu-toggle" aria-label="فتح القائمة" onClick={() => setMenuOpen(true)}><Menu size={21} /></button><span className="breadcrumb">مساحة التعلّم <ChevronLeft size={14} /> <b>{navTitles[section]}</b></span></div><div className="topbar-end"><span className="today-pill"><Zap size={14} /> خطوة صغيرة، إنجاز كبير</span>{installEvent && <button className="install-button" onClick={installApp}><Download size={15} /> ثبّت التطبيق</button>}<button className="a11y-button" aria-label="إمكانية الوصول" aria-expanded={a11yOpen} onClick={() => setA11yOpen((open) => !open)}><Accessibility size={19} /></button>{auth.enabled && !auth.user && <button className="login-button" onClick={() => setAuthOpen(true)}>تسجيل الدخول</button>}<button className="avatar" aria-label="حسابي" onClick={() => auth.user && setUserMenuOpen((open) => !open)}>{auth.user ? (displayName(auth.user)[0] || 'ط').toUpperCase() : 'ط'}</button></div></header>
+      {userMenuOpen && auth.user && <div className="user-menu"><strong>{displayName(auth.user)}</strong><small>{auth.user.email}</small><button className="button button-quiet button-small" onClick={() => { setUserMenuOpen(false); auth.signOut(); }}>تسجيل الخروج</button></div>}
       {a11yOpen && <div className="a11y-panel" role="dialog" aria-label="إعدادات إمكانية الوصول"><div className="a11y-head"><strong>إمكانية الوصول</strong><button aria-label="إغلاق" onClick={() => setA11yOpen(false)}><X size={16} /></button></div><div className="a11y-row"><span>حجم الخط</span><div className="a11y-seg">{[['عادي', 0], ['كبير', 1], ['أكبر', 2]].map(([label, value]) => <button key={value} className={a11y.size === value ? 'on' : ''} aria-pressed={a11y.size === value} onClick={() => setA11y({ ...a11y, size: value })}>{label}</button>)}</div></div><label className="a11y-row"><span>تباين عالٍ</span><input type="checkbox" checked={a11y.contrast} onChange={(event) => setA11y({ ...a11y, contrast: event.target.checked })} /></label><label className="a11y-row"><span>خط واضح ومسافات أكبر</span><input type="checkbox" checked={a11y.readable} onChange={(event) => setA11y({ ...a11y, readable: event.target.checked })} /></label><label className="a11y-row"><span>تقليل الحركة</span><input type="checkbox" checked={a11y.calm} onChange={(event) => setA11y({ ...a11y, calm: event.target.checked })} /></label><button className="a11y-reset" onClick={() => setA11y({ size: 0, contrast: false, readable: false, calm: false })}>إعادة الضبط</button><p className="a11y-tip">زر «استمع» يقرأ الأسئلة والملخصات والملحوظات بصوت عالٍ.</p></div>}
       <div className="content-wrap">
         {section === 'home' && <>
@@ -519,6 +530,7 @@ export default function Home() {
       </div>
     </main>
     <nav className="bottom-nav" aria-label="التنقل السريع">{bottomItem('home', 'الرئيسية')}{bottomItem('exams', 'الامتحانات')}<button className="bn-fab" aria-label="ابدأ جلسة تركيز" onClick={() => openSection('focus')}><Timer size={24} /></button>{bottomItem('notes', 'ملحوظات')}{bottomItem('tasks', 'المهام')}</nav>
+    {authOpen && <AuthModal auth={auth} onClose={() => setAuthOpen(false)} onGuest={() => { try { localStorage.setItem(GUEST_KEY, '1'); } catch { /* تجاهل */ } setAuthOpen(false); }} />}
     {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
   </div>;
 }
