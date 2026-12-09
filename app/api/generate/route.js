@@ -8,7 +8,7 @@ const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const geminiUrl = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 const usage = new Map();
 const WINDOW_MS = 60 * 60 * 1000;
-const MAX_PER_WINDOW = 8;
+const MAX_PER_WINDOW = 40;
 
 function limited(ip) {
   const now = Date.now();
@@ -59,7 +59,7 @@ function parseSummary(text) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fail = (message, status) => ({ error: NextResponse.json({ error: message }, { status }) });
 
-async function askGemini(apiKey, parts, { temperature = 0.55, maxOutputTokens = 5000 } = {}) {
+async function askGemini(apiKey, parts, { temperature = 0.55, maxOutputTokens = 5000, contents, system, json = true, allowEmpty = false } = {}) {
   const deadline = Date.now() + 55000;
   let lastStatus = 0;
   try {
@@ -69,13 +69,13 @@ async function askGemini(apiKey, parts, { temperature = 0.55, maxOutputTokens = 
         if (remaining < 4000) return fail('استغرق الطلب وقتًا طويلًا. حاول مرة أخرى.', 504);
         const response = await fetch(geminiUrl(model), {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens } }),
+          body: JSON.stringify({ contents: contents || [{ parts }], ...(system ? { system_instruction: { parts: [{ text: system }] } } : {}), generationConfig: { ...(json ? { responseMimeType: 'application/json' } : {}), temperature, maxOutputTokens } }),
           signal: AbortSignal.timeout(remaining),
         });
         if (response.ok) {
           const result = await response.json();
           const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
-          if (!text) throw new Error('لم تصل نتيجة من Gemini.');
+          if (!text) { if (allowEmpty) return { text: '' }; throw new Error('لم تصل نتيجة من Gemini.'); }
           return { text };
         }
         lastStatus = response.status;
@@ -106,6 +106,23 @@ export async function POST(request) {
   const images = rawImages.filter((image) => image && typeof image.data === 'string' && ['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType) && image.data.length > 0 && image.data.length < 2500000 && /^[A-Za-z0-9+/=]+$/.test(image.data));
   if (images.length !== rawImages.length) return NextResponse.json({ error: 'تعذر قراءة الصور. جرّب صورًا أخرى.' }, { status: 400 });
   const imageParts = images.map((image) => ({ inline_data: { mime_type: image.mimeType, data: image.data } }));
+
+  if (body.mode === 'chat') {
+    const history = [];
+    (Array.isArray(body.messages) ? body.messages.slice(-10) : []).forEach((message) => {
+      if (!message || (message.role !== 'user' && message.role !== 'model') || typeof message.text !== 'string' || !message.text.trim()) return;
+      const text = message.text.trim().slice(0, 1500);
+      const last = history[history.length - 1];
+      if (last && last.role === message.role) last.parts[0].text += `\n${text}`;
+      else history.push({ role: message.role, parts: [{ text }] });
+    });
+    while (history.length && history[0].role !== 'user') history.shift();
+    if (!history.length || history[history.length - 1].role !== 'user') return NextResponse.json({ error: 'اكتب سؤالك أولًا.' }, { status: 400 });
+    const system = 'أنت «اسأل»، مساعد دراسي ودود داخل موقع «اقرأ» لطلاب المدارس. اشرح بالعربية المبسطة وبخطوات قصيرة وأمثلة من الحياة اليومية، وفي حدود 150 كلمة تقريبًا إلا إذا طُلب غير ذلك. إن لم تكن متأكدًا من معلومة فقل ذلك بصراحة وانصح بمراجعة الكتاب أو المعلم. التزم بالأسئلة الدراسية والمعرفة العامة المناسبة لطالب مدرسة، واعتذر بلطف عن أي طلب غير مناسب لعمره. لا تطلب بيانات شخصية من الطالب.';
+    const answer = await askGemini(apiKey, [], { contents: history, system, json: false, temperature: 0.5, maxOutputTokens: 1200, allowEmpty: true });
+    if (answer.error) return answer.error;
+    return NextResponse.json({ reply: answer.text.trim().slice(0, 4000) || 'لا أستطيع الإجابة عن هذا السؤال. جرّب صياغة أخرى أو اسأل عن شيء دراسي.' }, { headers: { 'Cache-Control': 'no-store' } });
+  }
 
   if (body.mode === 'summary') {
     const lessonText = typeof body.text === 'string' ? body.text.trim().slice(0, 8000).replace(/[<>]/g, '') : '';
