@@ -299,8 +299,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .a11y-tip{margin:4px 0 0;font-size:12px;color:#6b6490}
 .listen-button{display:inline-flex;align-items:center;gap:6px;border:0;background:#e8e0fb;color:#4a35a8;border-radius:14px;padding:8px 14px;font:700 13px Cairo,sans-serif;cursor:pointer;margin:6px 0}
 .a11y-s1{zoom:1.15}.a11y-s2{zoom:1.3}
-.a11y-readable,.a11y-readable button,.a11y-readable input,.a11y-readable textarea{font-family:Tahoma,Arial,sans-serif;letter-spacing:.02em;word-spacing:.08em}
-.a11y-readable p,.a11y-readable li{line-height:2}
+.a11y-readable,.a11y-readable button,.a11y-readable input,.a11y-readable textarea{font-weight:600;word-spacing:.12em}
+.a11y-readable p,.a11y-readable li{line-height:2.1}
+.a11y-readable.a11y-s0{zoom:1.08}.a11y-readable.a11y-s1{zoom:1.24}.a11y-readable.a11y-s2{zoom:1.4}
 .a11y-calm *,.a11y-calm *::before,.a11y-calm *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 .a11y-contrast{--bg:#ffffff;--card:#efeaff;--ink:#000000;--muted:#1f1f1f;--primary:#2b1a85;--accent:#3a28a0;--line:rgba(0,0,0,.5)}
 .a11y-contrast .main-area :is(p,small,label,time,span):not(.welcome-banner *,.button *,button *){color:#111}
