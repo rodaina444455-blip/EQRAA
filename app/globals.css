@@ -342,3 +342,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .user-menu{position:absolute;top:62px;left:clamp(12px,4vw,56px);z-index:40;background:var(--white);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:12px;min-width:190px;display:grid;gap:8px}
 .user-menu strong{font-size:13px}.user-menu small{color:var(--muted);direction:ltr;text-align:right;word-break:break-all}
 .avatar{cursor:pointer}
+.side-account{margin-top:14px;border-top:1px solid #ffffff14;padding-top:10px}
+.side-user{padding:4px 12px 8px;display:flex;flex-direction:column}.side-user strong{color:#f1edfb;font-size:13px}.side-user small{color:#c1b8d8;font-size:10px;direction:ltr;text-align:right;word-break:break-all}
+@media(max-width:620px){.breadcrumb{display:none}.topbar-end{gap:8px}.topbar-end>*{flex:none}.install-button{font-size:0;gap:0;width:34px;height:34px;padding:0;justify-content:center}.login-button{height:34px;padding:0 12px;font-size:11px}.user-menu{top:56px}}

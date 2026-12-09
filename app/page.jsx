@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Accessibility, AlarmClock, Download, MessageCircle, Send, ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2,
   ChevronLeft, ChevronRight, Copy, FileText, GraduationCap, ImagePlus, Layers3, ListChecks,
-  LoaderCircle, Menu, Pause, Pencil, Play, Plus, RotateCcw, Search, Sparkles, StickyNote, Timer,
+  LoaderCircle, LogIn, Menu, Pause, Pencil, Play, Plus, RotateCcw, Search, Sparkles, StickyNote, Timer,
   Trash2, Trophy, Volume2, X, Zap,
 } from 'lucide-react';
 
@@ -430,6 +430,7 @@ export default function Home() {
       <div className="brand"><div className="brand-mark"><span>ق</span><i /></div><div><strong>اقرأ</strong><small>تعلّم بذكاء</small></div><button className="sidebar-close" aria-label="إغلاق القائمة" onClick={() => setMenuOpen(false)}><X size={19} /></button></div>
       <div className="side-caption">مساحة التعلّم</div>
       <nav className="side-nav" aria-label="التنقل الرئيسي">{SECTIONS.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${section === id ? 'active' : ''}`} onClick={() => openSection(id)}><Icon size={19} strokeWidth={1.8} /><span>{label}</span>{id === 'tasks' && pendingCount > 0 && <span className="nav-count">{pendingCount}</span>}</button>)}</nav>
+      {auth.enabled && <div className="side-account">{auth.user ? <><div className="side-user"><strong>{displayName(auth.user)}</strong><small>{auth.user.email}</small></div><button className="nav-item" onClick={() => { setMenuOpen(false); auth.signOut(); }}><LogIn size={19} strokeWidth={1.8} /><span>تسجيل الخروج</span></button></> : <button className="nav-item" onClick={() => { setMenuOpen(false); setAuthOpen(true); }}><LogIn size={19} strokeWidth={1.8} /><span>تسجيل الدخول</span></button>}</div>}
       <div className="sidebar-spacer" />
       <div className="sidebar-note"><div className="note-icon"><Sparkles size={17} /></div><strong>كل خطوة تقرّبك</strong><p>التعلّم رحلة قصيرة تبدأ بجلسة تركيز واحدة.</p><button onClick={() => openSection('focus')}>ابدأ جلسة <ArrowLeft size={14} /></button></div>
       <div className="sidebar-foot"><span className="status-dot" /> بياناتك محفوظة على جهازك</div>
