@@ -4,9 +4,9 @@ import { useEffect, useRef } from 'react';
 import { getClient } from './auth';
 
 export const OWNER_KEY = 'iqra-owner';
-const LISTS = ['exams', 'decks', 'tasks', 'notes', 'results'];
+const LISTS = ['exams', 'decks', 'tasks', 'notes', 'results', 'aiSets'];
 
-export const emptyData = () => ({ exams: [], decks: [], tasks: [], notes: [], results: [] });
+export const emptyData = () => ({ exams: [], decks: [], tasks: [], notes: [], results: [], aiSets: [] });
 const clean = (value) => {
   const out = emptyData();
   LISTS.forEach((key) => { if (Array.isArray(value?.[key])) out[key] = value[key]; });
@@ -22,11 +22,11 @@ export const mergeData = (remote, local) => {
   return out;
 };
 
-export function useCloudSync({ user, ready, exams, decks, tasks, notes, results, apply, notify }) {
+export function useCloudSync({ user, ready, exams, decks, tasks, notes, results, aiSets, apply, notify }) {
   const userId = user?.id || null;
   const sync = useRef({ syncedFor: null, skip: false, dirty: false, stamp: 0, timer: null });
-  const latest = useRef({ exams, decks, tasks, notes, results });
-  latest.current = { exams, decks, tasks, notes, results };
+  const latest = useRef({ exams, decks, tasks, notes, results, aiSets });
+  latest.current = { exams, decks, tasks, notes, results, aiSets };
   const applyRef = useRef(apply); applyRef.current = apply;
   const notifyRef = useRef(notify); notifyRef.current = notify;
 
@@ -80,7 +80,7 @@ export function useCloudSync({ user, ready, exams, decks, tasks, notes, results,
       catch { notifyRef.current?.('تعذّر حفظ آخر تعديل في حسابك، هنحاول تاني.'); }
     }, 1500);
     return () => window.clearTimeout(state.timer);
-  }, [exams, decks, tasks, notes, results, ready, userId]);
+  }, [exams, decks, tasks, notes, results, aiSets, ready, userId]);
 
   // 3) سحب تعديلات الأجهزة الأخرى عند رجوعك للتطبيق، وحفظ فوري عند تركه
   useEffect(() => {
