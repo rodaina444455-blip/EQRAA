@@ -5,10 +5,11 @@ import {
   Accessibility, AlarmClock, Download, MessageCircle, Send, ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2,
   ChevronLeft, ChevronRight, Copy, FileText, GraduationCap, ImagePlus, Layers3, ListChecks,
   LoaderCircle, LogIn, Menu, Pause, Pencil, Play, Plus, RotateCcw, Search, Sparkles, StickyNote, Timer,
-  Trash2, Trophy, Volume2, X, Zap,
+  Trash2, Trophy, Volume2, X,
 } from 'lucide-react';
 
 import { AUTH_ENABLED, AuthModal, GUEST_KEY, displayName, useAuth } from './auth';
+import { OWNER_KEY, useCloudSync } from './sync';
 
 const SECTIONS = [
   { id: 'home', label: 'الرئيسية', icon: BookOpen },
@@ -138,6 +139,17 @@ export default function Home() {
   const [timerEndAt, setTimerEndAt] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerFinished, setTimerFinished] = useState(false);
+
+  useCloudSync({
+    user: auth.user, ready, exams, decks, tasks, notes, results, notify: setToast,
+    apply: (data) => { setExams(data.exams); setDecks(data.decks); setTasks(data.tasks); setNotes(data.notes); setResults(data.results); },
+  });
+  const logout = async () => {
+    await auth.signOut();
+    try { localStorage.removeItem(KEY); localStorage.removeItem(OWNER_KEY); } catch { /* تجاهل */ }
+    setExams([]); setDecks([]); setTasks([]); setNotes([]); setResults([]);
+    setUserMenuOpen(false);
+  };
 
   useEffect(() => {
     try {
@@ -430,15 +442,15 @@ export default function Home() {
       <div className="brand"><div className="brand-mark"><span>ق</span><i /></div><div><strong>اقرأ</strong><small>تعلّم بذكاء</small></div><button className="sidebar-close" aria-label="إغلاق القائمة" onClick={() => setMenuOpen(false)}><X size={19} /></button></div>
       <div className="side-caption">مساحة التعلّم</div>
       <nav className="side-nav" aria-label="التنقل الرئيسي">{SECTIONS.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${section === id ? 'active' : ''}`} onClick={() => openSection(id)}><Icon size={19} strokeWidth={1.8} /><span>{label}</span>{id === 'tasks' && pendingCount > 0 && <span className="nav-count">{pendingCount}</span>}</button>)}</nav>
-      {auth.enabled && <div className="side-account">{auth.user ? <><div className="side-user"><strong>{displayName(auth.user)}</strong><small>{auth.user.email}</small></div><button className="nav-item" onClick={() => { setMenuOpen(false); auth.signOut(); }}><LogIn size={19} strokeWidth={1.8} /><span>تسجيل الخروج</span></button></> : <button className="nav-item" onClick={() => { setMenuOpen(false); setAuthOpen(true); }}><LogIn size={19} strokeWidth={1.8} /><span>تسجيل الدخول</span></button>}</div>}
+      {auth.enabled && <div className="side-account">{auth.user ? <><div className="side-user"><strong>{displayName(auth.user)}</strong><small>{auth.user.email}</small></div><button className="nav-item" onClick={() => { setMenuOpen(false); logout(); }}><LogIn size={19} strokeWidth={1.8} /><span>تسجيل الخروج</span></button></> : <button className="nav-item" onClick={() => { setMenuOpen(false); setAuthOpen(true); }}><LogIn size={19} strokeWidth={1.8} /><span>تسجيل الدخول</span></button>}</div>}
       <div className="sidebar-spacer" />
       <div className="sidebar-note"><div className="note-icon"><Sparkles size={17} /></div><strong>كل خطوة تقرّبك</strong><p>التعلّم رحلة قصيرة تبدأ بجلسة تركيز واحدة.</p><button onClick={() => openSection('focus')}>ابدأ جلسة <ArrowLeft size={14} /></button></div>
       <div className="sidebar-foot"><span className="status-dot" /> بياناتك محفوظة على جهازك</div>
     </aside>
 
     <main className="main-area" id="main" tabIndex={-1}>
-      <header className="topbar"><div className="topbar-start"><button className="menu-toggle" aria-label="فتح القائمة" onClick={() => setMenuOpen(true)}><Menu size={21} /></button><span className="breadcrumb">مساحة التعلّم <ChevronLeft size={14} /> <b>{navTitles[section]}</b></span></div><div className="topbar-end"><span className="today-pill"><Zap size={14} /> خطوة صغيرة، إنجاز كبير</span>{installEvent && <button className="install-button" onClick={installApp}><Download size={15} /> ثبّت التطبيق</button>}<button className="a11y-button" aria-label="إمكانية الوصول" aria-expanded={a11yOpen} onClick={() => setA11yOpen((open) => !open)}><Accessibility size={19} /></button>{auth.enabled && !auth.user && <button className="login-button" onClick={() => setAuthOpen(true)}>تسجيل الدخول</button>}<button className="avatar" aria-label="حسابي" onClick={() => auth.user && setUserMenuOpen((open) => !open)}>{auth.user ? (displayName(auth.user)[0] || 'ط').toUpperCase() : 'ط'}</button></div></header>
-      {userMenuOpen && auth.user && <div className="user-menu"><strong>{displayName(auth.user)}</strong><small>{auth.user.email}</small><button className="button button-quiet button-small" onClick={() => { setUserMenuOpen(false); auth.signOut(); }}>تسجيل الخروج</button></div>}
+      <header className="topbar"><div className="topbar-start"><button className="menu-toggle" aria-label="فتح القائمة" onClick={() => setMenuOpen(true)}><Menu size={21} /></button><span className="breadcrumb">مساحة التعلّم <ChevronLeft size={14} /> <b>{navTitles[section]}</b></span></div><div className="topbar-end">{installEvent && <button className="install-button" onClick={installApp}><Download size={15} /> ثبّت التطبيق</button>}<button className="a11y-button" aria-label="إمكانية الوصول" aria-expanded={a11yOpen} onClick={() => setA11yOpen((open) => !open)}><Accessibility size={19} /></button>{auth.enabled && !auth.user && <button className="login-button" onClick={() => setAuthOpen(true)}>تسجيل الدخول</button>}<button className="avatar" aria-label="حسابي" onClick={() => auth.user && setUserMenuOpen((open) => !open)}>{auth.user ? (displayName(auth.user)[0] || 'ط').toUpperCase() : 'ط'}</button></div></header>
+      {userMenuOpen && auth.user && <div className="user-menu"><strong>{displayName(auth.user)}</strong><small>{auth.user.email}</small><button className="button button-quiet button-small" onClick={() => { setUserMenuOpen(false); logout(); }}>تسجيل الخروج</button></div>}
       {a11yOpen && <div className="a11y-panel" role="dialog" aria-label="إعدادات إمكانية الوصول"><div className="a11y-head"><strong>إمكانية الوصول</strong><button aria-label="إغلاق" onClick={() => setA11yOpen(false)}><X size={16} /></button></div><div className="a11y-row"><span>حجم الخط</span><div className="a11y-seg">{[['عادي', 0], ['كبير', 1], ['أكبر', 2]].map(([label, value]) => <button key={value} className={a11y.size === value ? 'on' : ''} aria-pressed={a11y.size === value} onClick={() => setA11y({ ...a11y, size: value })}>{label}</button>)}</div></div><label className="a11y-row"><span>تباين عالٍ</span><input type="checkbox" checked={a11y.contrast} onChange={(event) => setA11y({ ...a11y, contrast: event.target.checked })} /></label><label className="a11y-row"><span>خط واضح ومسافات أكبر</span><input type="checkbox" checked={a11y.readable} onChange={(event) => setA11y({ ...a11y, readable: event.target.checked })} /></label><label className="a11y-row"><span>تقليل الحركة</span><input type="checkbox" checked={a11y.calm} onChange={(event) => setA11y({ ...a11y, calm: event.target.checked })} /></label><button className="a11y-reset" onClick={() => setA11y({ size: 0, contrast: false, readable: false, calm: false })}>إعادة الضبط</button><p className="a11y-tip">زر «استمع» يقرأ الأسئلة والملخصات والملحوظات بصوت عالٍ.</p></div>}
       <div className="content-wrap">
         {section === 'home' && <>
