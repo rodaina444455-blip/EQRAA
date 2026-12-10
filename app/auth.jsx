@@ -182,6 +182,7 @@ export function AuthModal({ auth, onClose, onGuest }) {
           {mode === 'login' ? 'ليس لديك حساب؟ أنشئ واحدًا' : 'لديك حساب؟ سجّل الدخول'}
         </button>
         <button type="button" className="button button-quiet button-wide auth-guest" onClick={onGuest}>المتابعة بدون تسجيل</button>
+        <p className="auth-sub" style={{ fontSize: 12, marginTop: 10 }}>بالتسجيل أنت توافق على <a href="/privacy" target="_blank" rel="noreferrer">سياسة الخصوصية</a>.</p>
       </>}
     </div>
   </div>;

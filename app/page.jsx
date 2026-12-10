@@ -8,7 +8,7 @@ import {
   Trash2, Trophy, X,
 } from 'lucide-react';
 
-import { AUTH_ENABLED, AuthModal, GUEST_KEY, displayName, useAuth } from './auth';
+import { AUTH_ENABLED, AuthModal, GUEST_KEY, displayName, getClient, useAuth } from './auth';
 import { OWNER_KEY, useCloudSync } from './sync';
 
 const SECTIONS = [
@@ -151,6 +151,31 @@ export default function Home() {
 
   useEffect(() => { setCardsDone(false); setCardIndex(0); setCardFlipped(false); }, [selectedDeckId]);
   useEffect(() => { setAiCardsDone(false); }, [aiSetId]);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      const last = Number(localStorage.getItem('iqra-visit') || 0);
+      if (Date.now() - last < 30 * 60 * 1000) return;
+      localStorage.setItem('iqra-visit', String(Date.now()));
+      fetch('/api/visit', { method: 'POST' }).catch(() => {});
+    } catch { /* تجاهل */ }
+  }, [ready]);
+  const signedUserId = auth.user?.id || '';
+  useEffect(() => {
+    if (!signedUserId) return;
+    const flag = `iqra-notified-${signedUserId}`;
+    try { if (localStorage.getItem(flag)) return; } catch { /* تجاهل */ }
+    (async () => {
+      try {
+        const supabase = getClient();
+        const { data } = await supabase.auth.getSession();
+        const token = data?.session?.access_token;
+        if (!token) return;
+        const response = await fetch('/api/notify-signup', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+        if (response.ok) localStorage.setItem(flag, '1');
+      } catch { /* تجاهل */ }
+    })();
+  }, [signedUserId]);
   useCloudSync({
     user: auth.user, ready, exams, decks, tasks, notes, results, aiSets, notify: setToast,
     apply: (data) => { setExams(data.exams); setDecks(data.decks); setTasks(data.tasks); setNotes(data.notes); setResults(data.results); setAiSets(data.aiSets); },
