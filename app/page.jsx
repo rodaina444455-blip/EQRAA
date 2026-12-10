@@ -26,6 +26,8 @@ const SECTIONS = [
 const KEY = 'iqra-v1';
 const uid = () => Math.random().toString(36).slice(2, 10);
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const MAX_IMAGES = 3;
+const NOTE_CATS = ['محاضرات', 'أفكار', 'مهم', 'عام'];
 const readImage = (file) => new Promise((resolve, reject) => {
   const url = URL.createObjectURL(file);
   const img = new Image();
