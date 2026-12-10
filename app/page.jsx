@@ -26,6 +26,21 @@ const KEY = 'iqra-v1';
 const uid = () => Math.random().toString(36).slice(2, 10);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 let speakToken = 0;
+const pickArabicVoice = () => {
+  const voices = window.speechSynthesis.getVoices() || [];
+  const arabic = voices.filter((voice) => (voice.lang || '').toLowerCase().startsWith('ar'));
+  return arabic.find((voice) => /google/i.test(voice.name)) || arabic.find((voice) => voice.lang.toLowerCase().replace('_', '-') === 'ar-sa') || arabic[0] || null;
+};
+const splitForSpeech = (text) => {
+  const parts = String(text).replace(/\s+/g, ' ').trim().split(/(?<=[.!؟?،:؛;])\s+/);
+  const chunks = []; let current = '';
+  parts.forEach((part) => {
+    if (current && `${current} ${part}`.length > 160) { chunks.push(current); current = part; }
+    else current = current ? `${current} ${part}` : part;
+  });
+  if (current) chunks.push(current);
+  return chunks.flatMap((chunk) => (chunk.length > 220 ? chunk.match(/.{1,200}(\s|$)/g) || [chunk] : [chunk])).map((chunk) => chunk.trim()).filter(Boolean);
+};
 const MAX_IMAGES = 3;
 const NOTE_CATS = ['محاضرات', 'أفكار', 'مهم', 'عام'];
 const readImage = (file) => new Promise((resolve, reject) => {
@@ -140,6 +155,14 @@ export default function Home() {
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerFinished, setTimerFinished] = useState(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return undefined;
+    const synth = window.speechSynthesis;
+    synth.getVoices();
+    const stop = () => synth.cancel();
+    window.addEventListener('pagehide', stop);
+    return () => { window.removeEventListener('pagehide', stop); synth.cancel(); };
+  }, []);
   useCloudSync({
     user: auth.user, ready, exams, decks, tasks, notes, results, notify: setToast,
     apply: (data) => { setExams(data.exams); setDecks(data.decks); setTasks(data.tasks); setNotes(data.notes); setResults(data.results); },
@@ -327,15 +350,31 @@ export default function Home() {
     const synth = window.speechSynthesis;
     speakToken += 1;
     const token = speakToken;
+    const sameKey = speaking === key;
     synth.cancel();
-    if (speaking === key) { setSpeaking(''); return; }
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'ar-SA';
-    utterance.rate = 0.9;
-    utterance.onend = () => { if (token === speakToken) setSpeaking(''); };
-    utterance.onerror = () => { if (token === speakToken) setSpeaking(''); };
+    if (sameKey) { setSpeaking(''); return; }
+    const chunks = splitForSpeech(text);
+    if (!chunks.length) return;
+    const voice = pickArabicVoice();
+    if (!voice && synth.getVoices().length) setToast('جهازك مفيهوش صوت عربي. نزّليه من إعدادات الجهاز (تحويل النص إلى كلام) وجرّبي تاني.');
     setSpeaking(key);
-    synth.speak(utterance);
+    let index = 0;
+    const next = () => {
+      if (token !== speakToken) return;
+      if (index >= chunks.length) { setSpeaking(''); return; }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      index += 1;
+      utterance.lang = voice?.lang || 'ar-SA';
+      if (voice) utterance.voice = voice;
+      utterance.rate = 0.95; utterance.pitch = 1; utterance.volume = 1;
+      utterance.onend = next;
+      utterance.onerror = (event) => {
+        if (token !== speakToken || event.error === 'interrupted' || event.error === 'canceled') return;
+        setSpeaking(''); setToast('تعذّر تشغيل الصوت على هذا الجهاز.');
+      };
+      synth.speak(utterance);
+    };
+    window.setTimeout(next, 120);
   };
   const retryWrong = () => {
     const wrong = activeExam.questions.filter((question) => examAnswers[question.id] !== Number(question.answerIndex));
@@ -470,10 +509,10 @@ export default function Home() {
         </>}
 
         {section === 'exams' && !examStage && !examEditor && <>
-          <SectionTitle eyebrow="اختبر ما تعلّمت" title="الامتحانات" description="أنشئ امتحانًا خاصًا بك أو جرّب نموذجًا ذكيًا ثم ابدأ الحل." action={<button className="button button-primary" onClick={() => { setExamEditor({ id: '', title: '', type: 'اختيار من متعدد', questions: [] }); setQuestionDraft({ text: '', options: ['', '', '', ''], answerIndex: 0 }); }}><Plus size={17} /> امتحان جديد</button>} />
+          <SectionTitle eyebrow="اختبر ما تعلّمت" title="الامتحانات" description="أنشئ امتحانك بالذكاء الاصطناعي من موضوع أو صور الدرس، ثم ابدأ الحل." />
           <div className="ai-card"><div className="ai-top"><div className="ai-icon"><Sparkles size={20} /></div><div className="ai-copy"><strong>أنشئ امتحانك بالذكاء الاصطناعي</strong><span>امتحان جاهز يبدأ فورًا بعد الإنشاء.</span></div><span className="optional-pill">اختياري</span></div><div className="ai-fields"><label className="field grow">موضوع الامتحان (اختياري مع الصور)<input value={aiForm.topic} onChange={(event) => setAiForm({ ...aiForm, topic: event.target.value })} placeholder="مثال: دورة الماء في الطبيعة" maxLength={120} /></label><label className="field">عدد الأسئلة<select value={aiForm.count} onChange={(event) => setAiForm({ ...aiForm, count: event.target.value })}>{[3, 5, 8, 10].map((count) => <option key={count} value={count}>{count} أسئلة</option>)}</select></label><label className="field">الصعوبة<select value={aiForm.difficulty} onChange={(event) => setAiForm({ ...aiForm, difficulty: event.target.value })}><option>سهل</option><option>متوسط</option><option>متقدم</option></select></label><label className="field">نوع الأسئلة<select value={aiForm.type} onChange={(event) => setAiForm({ ...aiForm, type: event.target.value })}><option>اختيار من متعدد</option><option>صح أو خطأ</option></select></label><ImagePicker images={aiImages} onAdd={addImages} onRemove={(id) => setAiImages((current) => current.filter((item) => item.id !== id))} /><button className="button button-ai" onClick={generateWithAI} disabled={aiBusy}>{aiBusy ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} />}{aiBusy ? 'جارٍ الإنشاء...' : 'أنشئ الامتحان'}</button></div>{aiError && <div className={`inline-message ${aiError.startsWith('تم إنشاء') ? 'success' : ''}`} role="status">{aiError}</div>}</div>
           <div className="list-heading"><div><h2>امتحاناتك</h2><span>{exams.length} امتحان</span></div><span className="quiet-note">ابدأ من حيث توقفت</span></div>
-          {exams.length ? <div className="exam-list">{exams.map((exam) => <article className="exam-card" key={exam.id}><div className="exam-badge"><BookOpen size={21} /></div><div className="exam-info"><strong>{exam.title}</strong><span>{exam.questions.length} {exam.questions.length === 1 ? 'سؤال' : 'أسئلة'} <i /> {exam.type || 'اختيار من متعدد'}</span></div><div className="exam-actions"><button className="button button-primary button-small" onClick={() => startExam(exam)}>ابدأ الامتحان <ArrowLeft size={15} /></button><IconButton label="تعديل الامتحان" onClick={() => { setExamEditor(clone(exam)); setQuestionDraft(null); }}><Pencil size={16} /></IconButton><IconButton label="حذف الامتحان" danger onClick={() => removeExam(exam.id)}><Trash2 size={16} /></IconButton></div></article>)}</div> : <EmptyState icon={GraduationCap} title="لا توجد امتحانات بعد" text="أنشئ امتحانك الأول يدويًا أو بالذكاء الاصطناعي." />}
+          {exams.length ? <div className="exam-list">{exams.map((exam) => <article className="exam-card" key={exam.id}><div className="exam-badge"><BookOpen size={21} /></div><div className="exam-info"><strong>{exam.title}</strong><span>{exam.questions.length} {exam.questions.length === 1 ? 'سؤال' : 'أسئلة'} <i /> {exam.type || 'اختيار من متعدد'}</span></div><div className="exam-actions"><button className="button button-primary button-small" onClick={() => startExam(exam)}>ابدأ الامتحان <ArrowLeft size={15} /></button><IconButton label="تعديل الامتحان" onClick={() => { setExamEditor(clone(exam)); setQuestionDraft(null); }}><Pencil size={16} /></IconButton><IconButton label="حذف الامتحان" danger onClick={() => removeExam(exam.id)}><Trash2 size={16} /></IconButton></div></article>)}</div> : <EmptyState icon={GraduationCap} title="لا توجد امتحانات بعد" text="أنشئ امتحانك الأول بالذكاء الاصطناعي من الموضوع أو صور الدرس." />}
         </>}
 
         {section === 'exams' && examEditor && <>
