@@ -56,6 +56,14 @@ function parseSummary(text) {
   return summary;
 }
 
+function parseFlashcards(text, requestedCount) {
+  const data = extractJson(text);
+  const str = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const cards = Array.isArray(data.cards) ? data.cards.slice(0, requestedCount).map((item) => ({ front: str(item?.front, 300), back: str(item?.back, 600) })).filter((card) => card.front && card.back) : [];
+  if (!cards.length) throw new Error('لم يتم إنشاء بطاقات صالحة. جرّب موضوعًا أو نصًا آخر.');
+  return cards;
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fail = (message, status) => ({ error: NextResponse.json({ error: message }, { status }) });
 
@@ -122,6 +130,24 @@ export async function POST(request) {
     const answer = await askGemini(apiKey, [], { contents: history, system, json: false, temperature: 0.5, maxOutputTokens: 1200, allowEmpty: true });
     if (answer.error) return answer.error;
     return NextResponse.json({ reply: answer.text.trim().slice(0, 4000) || 'لا أستطيع الإجابة عن هذا السؤال. جرّب صياغة أخرى أو اسأل عن شيء دراسي.' }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  if (body.mode === 'flashcards') {
+    const cardTopic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 120).replace(/[<>]/g, '') : '';
+    const cardText = typeof body.text === 'string' ? body.text.trim().slice(0, 8000).replace(/[<>]/g, '') : '';
+    const cardCount = Number(body.count);
+    if ((!cardTopic && !cardText && !images.length) || !Number.isInteger(cardCount) || cardCount < 1 || cardCount > 15) return NextResponse.json({ error: 'أدخل موضوعًا أو نصًا أو صورًا، واختر عددًا بين 1 و15 بطاقة.' }, { status: 400 });
+    const source = cardText || images.length
+      ? `أنشئ بطاقات تعليمية عربية اعتمادًا على محتوى الدرس${images.length ? ' الموجود في الصور المرفقة' : ''}${cardText ? ` ونصه: \"\"\"${cardText}\"\"\"` : ''}${cardTopic ? ` (الموضوع: \"${cardTopic}\")` : ''}. اعتمد فقط على المعلومات الموجودة في الدرس ولا تضف معلومات من خارجه. إن كانت الصور غير واضحة أو لا تحتوي على محتوى تعليمي فأعد {\"cards\":[]}.`
+      : `أنشئ بطاقات تعليمية عربية حول الموضوع التالي: \"${cardTopic}\".`;
+    const cardPrompt = `${source} عدد البطاقات المطلوب: ${cardCount}. كل بطاقة وجهها الأول سؤال أو مصطلح قصير، ووجهها الثاني إجابة أو شرح مختصر ودقيق مناسب لطالب مدرسة، دون تكرار. أعد JSON فقط بالشكل {\"cards\":[{\"front\":\"...\",\"back\":\"...\"}]} وتجنب أي كلام خارج JSON.`;
+    const cardAnswer = await askGemini(apiKey, [...imageParts, { text: cardPrompt }], { temperature: 0.35, maxOutputTokens: 4000 });
+    if (cardAnswer.error) return cardAnswer.error;
+    try {
+      return NextResponse.json({ cards: parseFlashcards(cardAnswer.text, cardCount) }, { headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      return NextResponse.json({ error: error.message || 'تعذر قراءة البطاقات. حاول مرة أخرى.' }, { status: 502 });
+    }
   }
 
   if (body.mode === 'summary') {
